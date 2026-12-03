@@ -1,126 +1,66 @@
-<div align="center">
-  <img src="https://raw.githubusercontent.com/danielmigueltejedor/vivit-energy-ha/main/custom_components/repsol_vivit/brand/logo.png" alt="Vivit Energy Portal logo" width="112">
-  <h1>Vivit Energy Portal</h1>
-  <p><strong>Repsol electricity, gas, invoices and virtual battery data in Home Assistant.</strong></p>
+# Vivit Energy Portal RGC
 
-  <p>
-    <a href="https://github.com/danielmigueltejedor/vivit-energy-ha/releases"><img src="https://img.shields.io/github/v/release/danielmigueltejedor/vivit-energy-ha?display_name=tag&sort=semver" alt="Latest release"></a>
-    <img src="https://img.shields.io/badge/Home%20Assistant-2025.1%2B-41BDF5?logo=home-assistant&logoColor=white" alt="Home Assistant 2025.1 or newer">
-    <img src="https://img.shields.io/badge/HACS-default%20store-41BDF5" alt="Available in the default HACS store">
-    <img src="https://img.shields.io/badge/status-stable-2EA44F" alt="Stable status">
-    <a href="./LICENSE"><img src="https://img.shields.io/github/license/danielmigueltejedor/vivit-energy-ha" alt="MIT license"></a>
-  </p>
+Independent historical-energy version, based on Vivit Energy Portal 2.1.15.
+Fork release: **2.2.0**. Existing entity unique IDs, statistics IDs, the
+`repsol_vivit` domain and account configuration are preserved.
 
-  <p>
-    <a href="#installation">Installation</a> ·
-    <a href="#configuration">Configuration</a> ·
-    <a href="#entities">Entities</a> ·
-    <a href="https://github.com/danielmigueltejedor/vivit-energy-ha/issues">Support</a>
-  </p>
-</div>
+Original project: [danielmigueltejedor/vivit-energy-ha](https://github.com/danielmigueltejedor/vivit-energy-ha).
+The original MIT license, attribution, tests and quality policies are retained.
+See [the original README](README.upstream.md) for the account setup and original
+integration features. This project is unofficial and is not affiliated with Repsol.
 
----
+## Update ownership
 
-Vivit Energy Portal is an unofficial Home Assistant integration for the Repsol / Vivit Energy customer portal. It brings contract, consumption, cost, invoice and virtual battery information into the same place as the rest of your home energy data.
+Install releases from [RubenGarciaCaceres/vivit-energy-ha](https://github.com/RubenGarciaCaceres/vivit-energy-ha)
+and point the Home Assistant integration manager to this repository. Do not remove the
+configured Repsol account to change code-update ownership. Switching to this fork
+must keep the same domain and all existing entity and statistic identifiers.
 
-> [!NOTE]
-> Vivit Energy Portal is now available directly from the default HACS catalogue. No custom repository is required.
+Automatic updates of the original project should remain disabled until that
+switch is complete. A local Git commit alone does not protect the installation
+from an update installed through the original repository.
 
-## Highlights
+## Energy data
 
-| Capability | What it provides |
-|---|---|
-| Electricity and gas | Contract and usage data for both energy services |
-| Multiple contracts | Add and monitor more than one eligible contract |
-| Cost visibility | Accumulated costs, estimates and power prices |
-| Invoices | Latest invoice and next-invoice estimates when available |
-| Virtual battery | Optional balance and related sensors for supported accounts |
-| Native Home Assistant setup | Config flow, options, reauthentication and coordinator-based updates |
+- Imports the last 30 provider-dated days on first successful synchronization.
+- Refreshes every six hours and re-reads the latest seven provider-dated days for corrections.
+- Uses the source date from Repsol, not the current date minus an assumed delay.
+- Imports hourly kWh and hourly variable EUR costs into two external statistics.
+- Variable costs include the provider's variable taxes. Fixed power, rental and
+  service costs are not added again to the variable-cost statistic.
+- Adds period dates, daily summaries, import status, import timestamps and a
+  reconciliation difference between hourly and daily provider values.
 
-## Important notice
+The Energy dashboard statistics are named **Repsol Vivit — Consumo de red** and
+**Repsol Vivit — Coste variable de red**. Their IDs use the config-entry ID, not
+customer or contract identifiers. The original delayed accumulated sensor is
+not reclassified as a receipt-time total-increasing meter.
 
-This integration relies on the private API used by the Repsol / Vivit Energy customer portal. Because that API is not public, Repsol may change it without notice. Temporary missing data may also originate from the provider's systems.
+Europe/Madrid dates are converted to UTC hours, including daylight-saving days.
+Missing, invalid or incomplete hourly days are rejected. Existing readings are
+retained on failure; no missing reading becomes a zero. Provider rounding
+differences are exposed, not redistributed between hours. A persistent cache
+retains the fixed origin of cumulative sums so repeated imports and billing
+resets cannot double count. If the cache is missing but statistics exist, the
+import stops rather than resetting existing sums.
 
-This project is not affiliated with, endorsed by or supported by Repsol S.A. It is intended for personal and informational use only.
+## Validation and maintenance
 
-## Installation
+Run `python3 -m unittest discover -s tests -v`. Tests cover parsing, both DST
+transitions, invalid readings, missing hours, corrections, repeated imports,
+billing boundaries, restart persistence and provider failures.
 
-### HACS — recommended
+Update this fork by fetching the `upstream` remote, reviewing changes on a branch,
+and running all checks before publishing a new numbered fork release. Configure
+the required `quality` check on the fork's default branch. The repository has an
+MIT-licensed upstream history rather than a disconnected source-code snapshot.
+Keep provider credentials in Home Assistant; do not copy them into this checkout.
 
-1. Open **HACS → Integrations**.
-2. Search for **Vivit Energy Portal**.
-3. Select the integration and choose **Download**.
-4. Restart Home Assistant.
+The installed initial local extension identifies itself as `2.1.15+energy.1`.
+The fork release is `2.2.0`; its code must be installed as a controlled
+update after the repository switch, not by reinstalling the Repsol account.
 
-[![Open Vivit Energy Portal in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=danielmigueltejedor&repository=vivit-energy-ha&category=Integration)
-
-You do **not** need to add this repository manually.
-
-### Manual installation
-
-1. Download the [latest release](https://github.com/danielmigueltejedor/vivit-energy-ha/releases/latest).
-2. Copy `custom_components/repsol_vivit` to `/config/custom_components/repsol_vivit`.
-3. Restart Home Assistant.
-
-## Configuration
-
-1. Go to **Settings → Devices & services → Add integration**.
-2. Search for **Vivit Energy Portal**.
-3. Sign in with your Repsol / Vivit Energy customer-area credentials.
-4. Select the contract to add.
-5. Repeat the flow for any additional supported contracts.
-
-The integration options let you adjust the update interval and enable virtual battery entities where available. If the provider rejects saved credentials, Home Assistant starts a reauthentication flow.
-
-## Entities
-
-The exact entity IDs depend on your language, contract and entity registry.
-
-| Example entity | Description |
-|---|---|
-| `sensor.vivit_amount` | Estimated total cost |
-| `sensor.vivit_consumption` | Accumulated consumption in kWh |
-| `sensor.vivit_last_invoice` | Latest issued invoice |
-| `sensor.vivit_next_invoice` | Next invoice estimate |
-| `sensor.vivit_power_price_punta` | Peak-period power price |
-| `sensor.vivit_virtual_battery_*` | Virtual battery data, when available |
-
-Availability and update frequency ultimately depend on the data exposed by the customer portal.
-
-## Data and privacy
-
-- Credentials are used only to authenticate against the Repsol / Vivit Energy service.
-- The integration communicates with the provider using asynchronous Home Assistant networking.
-- Do not share usernames, passwords, contract numbers, addresses or unredacted diagnostics in public issues.
-- This integration displays provider data for convenience; always use official invoices and contractual documents for billing decisions.
-
-## Support
-
-Before opening an [issue](https://github.com/danielmigueltejedor/vivit-energy-ha/issues):
-
-1. Update to the latest release and restart Home Assistant.
-2. Check whether the customer portal itself is operating normally.
-3. Search existing issues for the same symptom.
-4. Collect relevant logs and remove all personal information.
-
-A useful report includes the Home Assistant version, integration version, installation method, steps to reproduce and sanitized logs. Bug reports and feature requests have dedicated issue templates.
-
-## Technical overview
-
-- Fully asynchronous implementation with `asyncio` and `aiohttp`
-- UI configuration through Home Assistant `config_flow`
-- Scheduled updates through `DataUpdateCoordinator`
-- Dynamic request headers and referers for the relevant portal sections
-- Built-in options and reauthentication flows
-
-See the [changelog](./CHANGELOG.md) for release history.
-
-## License and trademarks
-
-Vivit Energy Portal is released under the [MIT License](./LICENSE). Repsol and Vivit are trademarks of their respective owners.
-
-<div align="center">
-  <sub>Created and maintained by <a href="https://github.com/danielmigueltejedor">Daniel Miguel Tejedor</a>.</sub>
-  <br><br>
-  <a href="https://paypal.me/DanielMiguelTejedor"><img src="https://img.shields.io/badge/Support%20the%20project-PayPal-0070BA?logo=paypal&logoColor=white" alt="Support the project with PayPal"></a>
-</div>
+Before installation a restricted backup of the original integration and Energy
+preferences is saved under `/config/.integration-backups/`. Historical caches
+are managed by Home Assistant's Store API under `.storage/repsol_vivit.history.*`.
+Source rollback alone does not remove previously imported external statistics.

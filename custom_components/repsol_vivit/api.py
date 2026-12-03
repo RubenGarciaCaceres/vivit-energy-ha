@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from datetime import datetime
 from typing import Any
 
 import aiohttp
@@ -422,7 +423,36 @@ class RepsolLuzYGasAPI:
             return base
         for key in base:
             base[key] = response.get(key, 0)
+        # Preserve provider dates; receipt time is not the consumption date.
+        for key in ("start", "end", "invoicesUpTo", "averageConsumption",
+                    "amountConsumption", "amountRental", "amountSva"):
+            base[key] = response.get(key)
         return base
+
+    async def async_get_daily_consumption(self, house_id, contract_id, start, end):
+        """Fetch dated daily readings without changing their values."""
+        return await self._async_get_curve(house_id, contract_id, "daily", start=start, end=end)
+
+    async def async_get_hourly_consumption(self, house_id, contract_id, day):
+        """Fetch a single local day's hourly readings."""
+        return await self._async_get_curve(house_id, contract_id, "hourly", date=day)
+
+    async def _async_get_curve(self, house_id, contract_id, resolution, **dates):
+        from urllib.parse import urlencode
+
+        for value in dates.values():
+            if not isinstance(value, str) or not re.fullmatch(r"\d{8}", value):
+                raise VivitAPIError("invalid_consumption_date")
+            datetime.strptime(value, "%Y%m%d")
+        house = self._validated_id(house_id, "house_id")
+        contract = self._validated_id(contract_id, "contract_id")
+        base = COSTS_URL.format(house, contract).rsplit("/", 1)[0]
+        try:
+            return await self._get_json(
+                f"{base}/{resolution}?{urlencode(dates)}", self._auth_headers()
+            )
+        except Exception as err:
+            raise VivitAPIError("historical_curve_request_failed") from err
 
     async def async_get_next_invoice(self, house_id: str, contract_id: str) -> dict[str, Any]:
         """Próxima factura: tolera estados 'no disponible' devolviendo 0s."""

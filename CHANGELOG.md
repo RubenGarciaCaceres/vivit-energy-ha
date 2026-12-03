@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2.2.0 — 2026-12-03
+
+### Versión RGC: energía histórica
+- Importa consumo horario y coste variable con las fechas reales de Repsol.
+- Carga inicial de 30 días y revisión de los últimos 7 cada seis horas.
+- Conserva las estadísticas ante fallos y evita duplicados o reinicios por cambio de factura.
+- Maneja días de 23 y 25 horas en Europe/Madrid.
+- Añade fechas del periodo, desglose económico, resúmenes diarios y diagnóstico de diferencias de redondeo.
+- Ejecuta la importación inicial en segundo plano, sin bloquear el arranque de Home Assistant.
+- Conserva los identificadores de entidades y el dominio repsol_vivit.
+- Incluye 18 pruebas específicas de histórico, además de las pruebas originales.
+
+
 ## 2.1.15 — 2026-11-05
 
 ### Mantenimiento

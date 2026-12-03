@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
@@ -11,6 +12,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, LOGGER
+from .energy_history import provider_date
 from .helpers import (
     build_device_identifier,
     get_contract_snapshot,
@@ -24,6 +26,13 @@ from .helpers import (
 SENSOR_DEFS = [
     # Comunes
     {"name": "Consumo", "var": "consumption", "class": SensorDeviceClass.ENERGY},
+    {"name": "Inicio del periodo", "var": "start", "class": SensorDeviceClass.DATE},
+    {"name": "Consumo actualizado hasta", "var": "end", "class": SensorDeviceClass.DATE},
+    {"name": "Facturado hasta", "var": "invoicesUpTo", "class": SensorDeviceClass.DATE},
+    {"name": "Consumo medio diario", "var": "averageConsumption", "class": SensorDeviceClass.ENERGY},
+    {"name": "Importe energía sin impuestos", "var": "amountConsumption", "class": SensorDeviceClass.MONETARY},
+    {"name": "Alquiler contador del periodo", "var": "amountRental", "class": SensorDeviceClass.MONETARY},
+    {"name": "Servicios del periodo", "var": "amountSva", "class": SensorDeviceClass.MONETARY},
     {"name": "Días totales", "var": "totalDays", "class": None},
     {"name": "Estado contrato", "var": "status", "class": None},
     {"name": "Importe", "var": "amount", "class": SensorDeviceClass.MONETARY},
@@ -81,6 +90,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                 contract_type,
                 coordinator,
                 enable_virtual_battery,
+                stored.get("history_coordinator"),
             )
         )
     else:
@@ -116,6 +126,7 @@ def _build_contract_entities(
     contract_type: str | None,
     coordinator,
     enable_virtual_battery: bool,
+    history_coordinator=None,
 ) -> list[SensorEntity]:
     """Construye todas las entidades para un contrato."""
     entities: list[SensorEntity] = []
@@ -135,6 +146,22 @@ def _build_contract_entities(
         serial_number=str(contract_id),
         configuration_url="https://areacliente.repsol.es/productos-y-servicios",
     )
+
+    if history_coordinator is not None and ctype == "ELECTRICITY":
+        for field, name, device_class in (
+            ("latest_date", "Último día importado en Energía", SensorDeviceClass.DATE),
+            ("last_day_energy", "Consumo del último día disponible", SensorDeviceClass.ENERGY),
+            ("last_day_variable_cost", "Coste variable del último día", SensorDeviceClass.MONETARY),
+            ("last_day_total_cost", "Coste total del último día", SensorDeviceClass.MONETARY),
+            ("hourly_difference", "Diferencia entre curva horaria y diaria", SensorDeviceClass.ENERGY),
+            ("imported_hours", "Horas de consumo importadas", None),
+            ("last_success", "Última importación de Energía", SensorDeviceClass.TIMESTAMP),
+            ("status", "Estado de importación de Energía", None),
+        ):
+            entities.append(VivitHistorySensor(
+                history_coordinator, name, field, device_class,
+                device, house_id, contract_id,
+            ))
 
     # Sensores base
     for sd in SENSOR_DEFS:
@@ -278,6 +305,14 @@ class VivitSensor(VivitBase):
             self.coordinator.data, self.contract_id
         )
 
+        if self.variable in {"start", "end", "invoicesUpTo"}:
+            try:
+                return provider_date((data.get("costs") or {}).get(self.variable))
+            except ValueError:
+                return None
+        if self.variable in {"averageConsumption", "amountConsumption", "amountRental", "amountSva"}:
+            return (data.get("costs") or {}).get(self.variable)
+
         # COSTES
         if self.variable in {"amount", "consumption", "totalDays", "amountVariable", "amountFixed", "averageAmount"}:
             return (data.get("costs") or {}).get(self.variable)
@@ -325,6 +360,42 @@ class VivitSensor(VivitBase):
                 return _extract_gas_price(energy_prices, fixed=False)
 
         return None
+
+
+class VivitHistorySensor(VivitBase):
+    """Summary of delayed imports, deliberately not a receipt-time energy meter."""
+
+    def __init__(self, coordinator, name, variable, device_class, device, house_id, contract_id):
+        super().__init__(
+            coordinator, name, variable, device_class, device, house_id, contract_id,
+            unique_id_suffix=f"history_{variable}",
+        )
+
+    async def async_update(self):
+        """Never wait for an initial historical import while HA is starting.
+
+        The dedicated coordinator refreshes in the background after platforms
+        have been registered. Its listeners update these summary entities.
+        """
+        return
+
+    @property
+    def native_value(self):
+        value = (self.coordinator.data or {}).get(self.variable)
+        if value is None:
+            return None
+        if self._attr_device_class == SensorDeviceClass.DATE:
+            return date.fromisoformat(value)
+        if self._attr_device_class == SensorDeviceClass.TIMESTAMP:
+            return datetime.fromisoformat(value)
+        return value
+
+    @property
+    def extra_state_attributes(self):
+        data = self.coordinator.data or {}
+        return {k: data[k] for k in (
+            "latest_date", "failed_days", "energy_statistic_id", "cost_statistic_id"
+        ) if k in data}
 
 
 class VivitVBSensor(VivitBase):

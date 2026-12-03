@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -11,9 +12,10 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import RepsolLuzYGasAPI
+from .api import RepsolLuzYGasAPI, VivitAPIError
 from .const import DOMAIN, LOGGER
 from .helpers import build_device_name, get_update_interval
+from .history import VivitHistory
 
 PLATFORMS: list[str] = ["sensor", "binary_sensor"]
 
@@ -98,10 +100,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
 
     store["coordinator"] = coordinator
+    history_coordinator = None
+    if contract_type == "ELECTRICITY" and entry.data.get("contract_id"):
+        history = VivitHistory(hass, entry, client)
+
+        async def _update_history():
+            try:
+                return await history.async_refresh(
+                    (coordinator.data or {}).get(entry.data["contract_id"])
+                )
+            except UpdateFailed:
+                raise
+            except (VivitAPIError, ValueError, TypeError, KeyError, OSError, RuntimeError) as err:
+                # Do not expose private provider URLs/contract IDs in diagnostics.
+                raise UpdateFailed(f"Vivit history: {type(err).__name__}") from None
+
+        history_coordinator = DataUpdateCoordinator(
+            hass, LOGGER, name=f"{DOMAIN}-history",
+            update_method=_update_history, update_interval=timedelta(hours=6),
+        )
+        store["history_coordinator"] = history_coordinator
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     try:
         await coordinator.async_config_entry_first_refresh()
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        if history_coordinator is not None:
+            task = hass.async_create_background_task(
+                history_coordinator.async_refresh(), f"Vivit history {entry.entry_id}"
+            )
+            entry.async_on_unload(task.cancel)
     except Exception:
         hass.data[DOMAIN].pop(entry.entry_id, None)
         raise
